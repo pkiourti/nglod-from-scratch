@@ -67,7 +67,8 @@ slider, shaded/normals/step-count views, and an `?embed=1` mode for iframes.
   A 1880×1106 frame of the 6-LOD ewer takes about 0.2 s on an Apple-silicon laptop.
 
 ## Results
-All results below were trained with the `torch` backend on an Apple Silicon Mac (MPS).
+All results below were trained with the `torch` backend on an Apple Silicon Mac (MPS), except the
+Washington bust, which was trained on an NVIDIA GPU (CUDA).
 
 ### Stanford bunny
 100 epochs, 5 LODs (4³ → 64³), 1.8M parameters, about 3 s per epoch. Rendered by sphere tracing each LOD,
@@ -85,6 +86,25 @@ coarse → fine:
 | 4 | 64³ | 33,415 | 0.0010 |
 
 The octree holds 33k of the 262k voxels at 64³, about 13 %.
+
+### George Washington bust
+[Smithsonian 3D](https://3d.si.edu/object/3d/george-washington:ff28cb3a-ad00-43b3-a928-fa61ab0a288f) scan
+(National Portrait Gallery, CC0), 150k faces. 100 epochs, 5 LODs (4³ → 64³), 1.34M parameters, trained with
+the `torch` backend (`--device cuda`) on an NVIDIA GeForce RTX 4060 Laptop GPU: **2 min 56 s** total
+(~0.3–0.4 s per epoch after an initial slower epoch), vs. ~3 s per epoch for the bunny above on MPS.
+Rendered by sphere tracing each LOD, coarse → fine:
+
+![George Washington bust, LOD 0 to 4](assets/washington_lods.png)
+
+| LOD | grid | voxels in use | mean \|SDF error\| (cube = 2 units) |
+|---|---|---|---|
+| 0 | 4³ | 64 | 0.0045 |
+| 1 | 8³ | 198 | 0.0031 |
+| 2 | 16³ | 774 | 0.0020 |
+| 3 | 32³ | 4,086 | 0.0013 |
+| 4 | 64³ | 25,134 | 0.0011 |
+
+The octree holds 25k of the 262k voxels at 64³, about 9.6 %.
 
 ### Dental scan (Teeth3DS+), text only
 I also trained on an upper-jaw intraoral scan from the Teeth3DS+ sample: 120k vertices, 77 mm across,
