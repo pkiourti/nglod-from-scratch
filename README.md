@@ -47,6 +47,25 @@ On an NVIDIA machine, install Kaolin for your torch/CUDA version and add `--back
 Outputs in `--out`: `model.pt`, `log.json` (validation |error| per LOD), `lods.png` (sphere-traced, coarse → fine),
 `lod<N>.obj` (marching cubes of the finest LOD).
 
+## Live in the browser
+[`web/`](web/) is a WebGL2 viewer that renders a trained model live, with **no mesh**: one fragment shader
+does the octree lookup, feature interpolation, the per-LOD MLP and sphere tracing. It has a level-of-detail
+slider, shaded/normals/step-count views, and an `?embed=1` mode for iframes.
+[Try it on pkiourti.github.io](https://pkiourti.github.io/projects/9_nglod_from_scratch/).
+
+```bash
+.venv/bin/python export_web.py runs/bunny/model.pt web/models/bunny --title "Stanford bunny"
+.venv/bin/python -m http.server 8123 --directory web    # then open http://localhost:8123/?model=bunny
+```
+- **Format:** per LOD, a `uint32` 3D texture of the (2^L+1)³ voxel corners holds each corner's feature
+  index, with the top bit marking an occupied voxel. Features are 8-bit (`RGBA8_SNORM`) with a scale per LOD
+  and channel, and the decoder weights go in uniform buffers. Everything is gzipped and unpacked with
+  `DecompressionStream`.
+- **Exactness:** with the same 8-bit features, the shader matches PyTorch to < 3e-7. 8-bit features
+  raise the SDF error by about 2% compared with float32.
+- **Speed:** below 16³ the march steps with a coarse LOD and switches to the full LOD near the surface.
+  A 1880×1106 frame of the 6-LOD ewer takes about 0.2 s on an Apple-silicon laptop.
+
 ## Results
 All results below were trained with the `torch` backend on an Apple Silicon Mac (MPS).
 
