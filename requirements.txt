@@ -1,0 +1,9 @@
+torch>=2.2
+numpy
+scipy
+trimesh
+scikit-image
+pillow
+# Optional, NVIDIA GPU only: the CUDA octree backend (--backend kaolin).
+# Install the wheel that matches your torch/CUDA version, e.g.
+#   pip install kaolin -f https://nvidia-kaolin.s3.us-east-2.amazonaws.com/torch-<ver>_cu<ver>.html
