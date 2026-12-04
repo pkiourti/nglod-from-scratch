@@ -6,6 +6,7 @@
 """
 import argparse
 import json
+import math
 import os
 import time
 
@@ -20,7 +21,7 @@ from nglod.render import extract_mesh, pick_device, render_lods
 
 def parse():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--mesh", help="path to a mesh (.obj/.ply/.stl/...); omit to use --shape")
+    p.add_argument("--mesh", nargs="+", help="mesh file(s) (.obj/.ply/.stl/...), unioned; omit to use --shape")
     p.add_argument("--shape", default="torus", choices=["torus", "sphere", "capsule"])
     p.add_argument("--backend", default="torch", choices=["torch", "kaolin"])
     p.add_argument("--device", default="auto")
@@ -64,7 +65,7 @@ def main():
     mesh = load_mesh(a.mesh, a.shape)
     sampler = SDFSampler(mesh, seed=a.seed)
     max_level = a.base_lod + a.num_lods - 1
-    vox = build_occupancy(sampler.surface, max_level, a.base_lod)
+    vox = build_occupancy(sampler.all_surface, max_level, a.base_lod)
     print(f"mesh: {len(mesh.vertices)} verts, {len(mesh.faces)} faces "
           f"| finest octree level {max_level}: {len(vox)} voxels | {time.time() - t0:.1f}s")
 
@@ -80,6 +81,9 @@ def main():
         {"params": model.grid.parameters(), "lr": a.grid_lr},
         {"params": model.decoders.parameters(), "lr": a.lr},
     ])
+    # Cosine decay of both learning rates to 1% of their start: removes late-training jitter.
+    sched = torch.optim.lr_scheduler.LambdaLR(
+        opt, lambda e: 0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * e / a.epochs)))
 
     val_pts, val_sdf = map(torch.from_numpy, sampler.sample(100_000))
     log = []
@@ -98,6 +102,7 @@ def main():
             loss.backward()
             opt.step()
             tot += loss.item() * len(idx)
+        sched.step()
         if epoch % 5 == 0 or epoch == a.epochs - 1:
             model.eval()
             err = evaluate(model, val_pts, val_sdf, device)

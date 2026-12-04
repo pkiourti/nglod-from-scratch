@@ -20,18 +20,68 @@ or the other way around.
 - A separate decoder for each LOD: `Linear(32→128) → ReLU → Linear(128→1)`.
 - Loss: L2 between predicted and true SDF, **summed over all LODs**.
 - Samples: 20 % uniform in the cube, 40 % near the surface (σ = 0.01), 40 % on the surface.
+- Texture seams are welded, scan debris (pieces with < 0.5 % of the faces) is dropped, and several input
+  files or pieces are combined as a union of solids (minimum of each piece's SDF).
+- Open meshes (scans cut at the base) are made watertight first: each boundary loop is capped with a fan of
+  triangles from its centroid. Without this, "inside" leaks through the hole to the edge of the cube.
+- Adam with learning rates 1e-2 for the octree features and 1e-3 for the decoders. Both decay on a cosine
+  schedule to 1 % of the start.
+
+## Data
+The meshes are not in this repo. To get the Stanford bunny
+([Stanford 3D Scanning Repository](https://graphics.stanford.edu/data/3Dscanrep/)):
+```bash
+mkdir -p data/bunny && curl -L https://graphics.stanford.edu/pub/3Dscanrep/bunny.tar.gz | tar -xz -C data/bunny --strip-components=2 bunny/reconstruction/bun_zipper.ply
+```
 
 ## Usage
 ```bash
 uv venv --python 3.11 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python train.py --shape torus --epochs 30            # built-in test shape
-.venv/bin/python train.py --mesh path/to/bunny.obj --out runs/bunny
+.venv/bin/python train.py --mesh data/bunny/bun_zipper.ply --out runs/bunny
+.venv/bin/python train.py --mesh lid.obj body.obj --num-lods 6 --out runs/vase   # several files are unioned
 .venv/bin/python render.py runs/bunny/model.pt --azimuth 120 --mesh-lod 2
 ```
 On an NVIDIA machine, install Kaolin for your torch/CUDA version and add `--backend kaolin`.
 
 Outputs in `--out`: `model.pt`, `log.json` (validation |error| per LOD), `lods.png` (sphere-traced, coarse → fine),
-`lod4.obj` (marching cubes).
+`lod<N>.obj` (marching cubes of the finest LOD).
+
+## Results
+All results below were trained with the `torch` backend on an Apple Silicon Mac (MPS).
+
+### Stanford bunny
+100 epochs, 5 LODs (4³ → 64³), 1.8M parameters, about 3 s per epoch. Rendered by sphere tracing each LOD,
+coarse → fine:
+
+![Stanford bunny, LOD 0 to 4](assets/bunny_lods.png)
+![Stanford bunny from behind, LOD 0 to 4](assets/bunny_lods_back.png)
+
+| LOD | grid | voxels in use | mean \|SDF error\| (cube = 2 units) |
+|---|---|---|---|
+| 0 | 4³ | 64 | 0.0037 |
+| 1 | 8³ | 239 | 0.0020 |
+| 2 | 16³ | 1,069 | 0.0013 |
+| 3 | 32³ | 5,555 | 0.0010 |
+| 4 | 64³ | 33,415 | 0.0010 |
+
+The octree holds 33k of the 262k voxels at 64³, about 13 %.
+
+### Dental scan (Teeth3DS+), text only
+I also trained on an upper-jaw intraoral scan from the Teeth3DS+ sample: 120k vertices, 77 mm across,
+6 LODs up to 128³. The dataset is licensed CC BY-NC-ND 4.0, so no renders or meshes of it are included here.
+
+- The first run looked wrong: a flat slab grew from the cut base out to the edge of the bounding cube.
+  The scan had one 150-edge hole where it was trimmed, and the normal-based sign leaked "inside" through it.
+  The network was fine; its sign matched the (wrong) training targets on more than 99.4 % of each
+  cross-section. Capping the hole fixed the targets (now 13 % of the cube is inside instead of 29 %).
+- The validation error also bounced between epochs. A cosine learning-rate decay fixed that.
+- After both fixes, the mean |SDF error| per LOD went from 0.0071 / 0.0075 / 0.0060 / 0.0051 / 0.0044 / 0.0059
+  to **0.0031 / 0.0020 / 0.0014 / 0.0013 / 0.0012 / 0.0012**, about 0.05 mm at the finest level.
+  Individual teeth appear at LOD 2 (16³), and LODs 3–5 resolve the cusps.
+
+Teeth3DS+: Ben-Hamadou et al., [arXiv:2210.06094](https://arxiv.org/abs/2210.06094);
+3DTeethSeg'22: Ben-Hamadou et al., [arXiv:2305.18277](https://arxiv.org/abs/2305.18277).
 
 ## Notes / differences from the paper
 - The SDF sign comes from the nearest surface sample's face normal. That is fast, but not winding-number exact.
